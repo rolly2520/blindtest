@@ -78,15 +78,18 @@ function setupWebSocket(server, config) {
           if (!playerId) return;
           const player = players.get(playerId);
           if (!player) return;
-          const serverTime = Date.now();
+          const serverReceiveTime = Date.now();
           const result = gameState.buzz(playerId, player.name);
           if (!result) return;
           clearRoundTimer();
+          const latency = (typeof msg.ts === 'number' && msg.ts > 0)
+            ? Math.max(0, serverReceiveTime - msg.ts)
+            : 0;
           broadcast({
             type: 'buzz_result',
             winner: result.winner,
             name: result.name,
-            latency: Date.now() - serverTime,
+            latency,
             scores: gameState.getScores()
           });
           break;
