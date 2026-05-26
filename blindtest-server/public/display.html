@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BlindTest — Affichage</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0a0a0a; color: #f0f0f0;
+      min-height: 100vh; display: flex; flex-direction: column;
+    }
+    #conn-bar {
+      text-align: center; padding: 6px;
+      font-size: 0.75rem; background: #1a0a0a; color: #ef4444; flex-shrink: 0;
+    }
+    #conn-bar.ok { background: transparent; color: #22c55e; }
+    #header {
+      padding: 16px 24px; display: flex;
+      align-items: center; justify-content: space-between;
+      border-bottom: 1px solid #1a1a1a; flex-shrink: 0;
+    }
+    #header h1 { font-size: 1.8rem; }
+    #round-badge {
+      background: #1a1a1a; border: 1px solid #333;
+      border-radius: 20px; padding: 6px 18px;
+      font-size: 0.9rem; color: #888;
+    }
+    #winner-zone {
+      padding: 32px; text-align: center; min-height: 180px;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    #winner-name {
+      font-size: clamp(3rem, 10vw, 7rem); font-weight: 900;
+      letter-spacing: -2px; opacity: 0;
+      transition: opacity 0.2s; line-height: 1;
+    }
+    #winner-name.show { opacity: 1; }
+    #winner-name.flash { animation: flash 0.4s ease-in-out 5; }
+    @keyframes flash {
+      0%, 100% { color: #f0f0f0; }
+      50% { color: #fbbf24; text-shadow: 0 0 40px #fbbf24; }
+    }
+    #latency-info { color: #444; font-size: 0.8rem; margin-top: 8px; }
+    #scores {
+      flex: 1; display: flex; flex-wrap: wrap;
+      gap: 16px; padding: 0 24px 24px;
+      align-content: flex-start; justify-content: center;
+    }
+    .player-card {
+      background: #141414; border: 2px solid #2a2a2a;
+      border-radius: 16px; padding: 20px 28px;
+      text-align: center; min-width: 140px;
+      transition: border-color 0.3s, background 0.3s;
+    }
+    .player-card.winner { border-color: #3b82f6; background: #0f1f3a; }
+    .player-card .p-name { font-size: 1.1rem; color: #aaa; margin-bottom: 4px; }
+    .player-card .p-score { font-size: 3.5rem; font-weight: 900; line-height: 1; }
+    #controls {
+      padding: 16px 20px; display: flex; flex-wrap: wrap;
+      gap: 10px; justify-content: center;
+      border-top: 1px solid #1a1a1a; background: #060606; flex-shrink: 0;
+    }
+    .ctrl {
+      padding: 12px 24px; font-size: 0.95rem; font-weight: bold;
+      border: none; border-radius: 10px; cursor: pointer;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    .ctrl:active { transform: scale(0.97); }
+    .ctrl:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
+    #btn-arm     { background: #16a34a; color: white; }
+    #btn-correct { background: #2563eb; color: white; }
+    #btn-wrong   { background: #d97706; color: white; }
+    #btn-pause   { background: #4b5563; color: white; }
+    #btn-reset   { background: #dc2626; color: white; }
+  </style>
+</head>
+<body>
+
+<div id="conn-bar">● Connexion en cours…</div>
+
+<div id="header">
+  <h1>🎵 BlindTest</h1>
+  <div id="round-badge">Manche <span id="round-num">—</span></div>
+</div>
+
+<div id="winner-zone">
+  <div id="winner-name"></div>
+  <div id="latency-info"></div>
+</div>
+
+<div id="scores"></div>
+
+<div id="controls">
+  <button class="ctrl" id="btn-arm">▶ Armer</button>
+  <button class="ctrl" id="btn-correct" disabled>✓ Bonne réponse</button>
+  <button class="ctrl" id="btn-wrong"   disabled>✗ Mauvaise réponse</button>
+  <button class="ctrl" id="btn-pause"   disabled>⏸ Pause</button>
+  <button class="ctrl" id="btn-reset">↺ Nouvelle partie</button>
+</div>
+
+<script>
+  let ws = null;
+  const playerNames = {}; // playerId -> displayName
+
+  function connectWS() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(`${proto}//${location.host}`);
+    ws.onopen = () => {
+      setConn(true);
+      ws.send(JSON.stringify({ type: 'register', playerId: 'DISPLAY', name: 'Affichage', device: 'display' }));
+    };
+    ws.onclose = () => { setConn(false); setTimeout(connectWS, 3000); };
+    ws.onerror  = () => ws.close();
+    ws.onmessage = ({ data }) => handleMessage(JSON.parse(data));
+  }
+
+  function setConn(ok) {
+    const bar = document.getElementById('conn-bar');
+    bar.textContent = ok ? '● Connecté' : '● Déconnecté — reconnexion…';
+    bar.className = ok ? 'ok' : '';
+  }
+
+  function send(data) {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data));
+  }
+
+  function handleMessage(msg) {
+    switch (msg.type) {
+      case 'game_state':     applyState(msg.state); break;
+      case 'players_update': Object.assign(playerNames, msg.players); break;
+
+      case 'arm':
+        document.getElementById('round-num').textContent = msg.round;
+        clearWinner(); applyState('armed'); break;
+
+      case 'buzz_result':
+        playerNames[msg.winner] = msg.name;
+        showWinner(msg.winner, msg.name, msg.latency);
+        updateScores(msg.scores); applyState('buzzed'); break;
+
+      case 'score_update': updateScores(msg.scores); break;
+      case 'rebuzz':       clearWinner(); applyState('armed'); break;
+
+      case 'new_game':
+        clearWinner(); updateScores({});
+        document.getElementById('round-num').textContent = '—';
+        applyState('waiting'); break;
+    }
+  }
+
+  function applyState(state) {
+    const armed  = state === 'armed';
+    const buzzed = state === 'buzzed';
+    document.getElementById('btn-arm').disabled     = armed || buzzed;
+    document.getElementById('btn-correct').disabled = !buzzed;
+    document.getElementById('btn-wrong').disabled   = !buzzed;
+    document.getElementById('btn-pause').disabled   = !armed;
+  }
+
+  function showWinner(winnerId, winnerName, latency) {
+    const el = document.getElementById('winner-name');
+    el.textContent = winnerName;
+    el.className = ''; void el.offsetWidth;
+    el.className = 'show flash';
+    document.getElementById('latency-info').textContent = `Latence : ${latency} ms`;
+
+    document.querySelectorAll('.player-card').forEach((c) => {
+      c.classList.toggle('winner', c.dataset.pid === winnerId);
+    });
+  }
+
+  function clearWinner() {
+    const el = document.getElementById('winner-name');
+    el.className = ''; el.textContent = '';
+    document.getElementById('latency-info').textContent = '';
+    document.querySelectorAll('.player-card').forEach((c) => c.classList.remove('winner'));
+  }
+
+  function updateScores(scores) {
+    const container = document.getElementById('scores');
+    container.innerHTML = '';
+    Object.entries(scores)
+      .filter(([pid]) => pid !== 'DISPLAY')
+      .sort(([, a], [, b]) => b - a)
+      .forEach(([pid, score]) => {
+        const card = document.createElement('div');
+        card.className = 'player-card';
+        card.dataset.pid = pid;
+        card.innerHTML = `<div class="p-name">${playerNames[pid] || pid}</div><div class="p-score">${score}</div>`;
+        container.appendChild(card);
+      });
+  }
+
+  document.getElementById('btn-arm').addEventListener('click',     () => send({ type: 'arm' }));
+  document.getElementById('btn-correct').addEventListener('click', () => send({ type: 'correct' }));
+  document.getElementById('btn-wrong').addEventListener('click',   () => send({ type: 'wrong' }));
+  document.getElementById('btn-pause').addEventListener('click',   () => send({ type: 'pause' }));
+  document.getElementById('btn-reset').addEventListener('click',   () => {
+    if (confirm('Remettre les scores à zéro ?')) send({ type: 'reset' });
+  });
+
+  connectWS();
+</script>
+</body>
+</html>
