@@ -164,3 +164,177 @@ describe('contrôles animateur', () => {
     ws.close();
   });
 });
+
+describe('register — validation', () => {
+  let server, wss, port, gameState;
+  beforeEach(async () => ({ server, wss, port, gameState } = await createTestServer()));
+  afterEach((done) => { wss.clients.forEach((c) => c.terminate()); server.close(done); });
+
+  test('ignoré si playerId manquant', async () => {
+    const ws = await connect(port);
+    const p = collectMessages(ws, 1, 200);
+    ws.send(JSON.stringify({ type: 'register', name: 'Alice', device: 'pwa' }));
+    const msgs = await p;
+    expect(msgs.find((m) => m.type === 'game_state')).toBeUndefined();
+    ws.close();
+  });
+
+  test('ignoré si name manquant', async () => {
+    const ws = await connect(port);
+    const p = collectMessages(ws, 1, 200);
+    ws.send(JSON.stringify({ type: 'register', playerId: 'P1', device: 'pwa' }));
+    const msgs = await p;
+    expect(msgs.find((m) => m.type === 'game_state')).toBeUndefined();
+    ws.close();
+  });
+});
+
+describe('buzz — client non enregistré', () => {
+  let server, wss, port, gameState;
+  beforeEach(async () => ({ server, wss, port, gameState } = await createTestServer()));
+  afterEach((done) => { wss.clients.forEach((c) => c.terminate()); server.close(done); });
+
+  test("ignoré si le client n'a pas envoyé de register", async () => {
+    const ws = await connect(port);
+    gameState.arm();
+    const p = collectMessages(ws, 1, 200);
+    ws.send(JSON.stringify({ type: 'buzz', ts: Date.now() }));
+    const msgs = await p;
+    expect(msgs.find((m) => m.type === 'buzz_result')).toBeUndefined();
+    ws.close();
+  });
+});
+
+describe('buzz — latence sans timestamp', () => {
+  let server, wss, port, gameState;
+  beforeEach(async () => ({ server, wss, port, gameState } = await createTestServer()));
+  afterEach((done) => { wss.clients.forEach((c) => c.terminate()); server.close(done); });
+
+  test('buzz sans ts valide retourne latency 0 dans buzz_result', async () => {
+    const ws = await connect(port);
+    ws.send(JSON.stringify({ type: 'register', playerId: 'P1', name: 'Alice', device: 'pwa' }));
+    await collectMessages(ws, 3);
+    gameState.arm();
+    const p = collectMessages(ws, 1, 500);
+    // Send buzz without ts field → ternary false branch → latency = 0
+    ws.send(JSON.stringify({ type: 'buzz' }));
+    const msgs = await p;
+    const br = msgs.find((m) => m.type === 'buzz_result');
+    expect(br).toBeDefined();
+    expect(br.latency).toBe(0);
+    ws.close();
+  });
+});
+
+describe('message malformé', () => {
+  let server, wss, port;
+  beforeEach(async () => ({ server, wss, port } = await createTestServer()));
+  afterEach((done) => { wss.clients.forEach((c) => c.terminate()); server.close(done); });
+
+  test('JSON invalide ignoré — pas de crash serveur', async () => {
+    const ws = await connect(port);
+    const p = collectMessages(ws, 1, 200);
+    ws.send('not-json{{{');
+    const msgs = await p;
+    expect(msgs.length).toBe(0);
+    ws.close();
+  });
+});
+
+describe('wrong — sans rebuzz', () => {
+  let server, wss, port, gameState;
+  beforeEach(async () => ({ server, wss, port, gameState } = await createTestServer()));
+  afterEach((done) => { wss.clients.forEach((c) => c.terminate()); server.close(done); });
+
+  test('wrong sans allowRebuzz diffuse game_state:scoring (pas de rebuzz)', async () => {
+    const s = http.createServer();
+    const { wss: w2, gameState: gs2 } = setupWebSocket(s, { ...TEST_CONFIG, allowRebuzz: false });
+    await new Promise((resolve) => s.listen(0, resolve));
+    const p2 = s.address().port;
+
+    const ws = await connect(p2);
+    ws.send(JSON.stringify({ type: 'register', playerId: 'P1', name: 'Alice', device: 'pwa' }));
+    await collectMessages(ws, 3);
+    gs2.arm();
+    gs2.buzz('P1', 'Alice');
+
+    const p = collectMessages(ws, 1, 500);
+    ws.send(JSON.stringify({ type: 'wrong' }));
+    const msgs = await p;
+    expect(msgs.find((m) => m.type === 'game_state' && m.state === 'scoring')).toBeDefined();
+    expect(msgs.find((m) => m.type === 'rebuzz')).toBeUndefined();
+
+    ws.close();
+    await new Promise((resolve) => { w2.clients.forEach((c) => c.terminate()); s.close(resolve); });
+  });
+});
+
+describe('reset', () => {
+  let server, wss, port, gameState;
+  beforeEach(async () => ({ server, wss, port, gameState } = await createTestServer()));
+  afterEach((done) => { wss.clients.forEach((c) => c.terminate()); server.close(done); });
+
+  test('reset diffuse new_game + score_update', async () => {
+    const ws = await connect(port);
+    ws.send(JSON.stringify({ type: 'register', playerId: 'P1', name: 'Alice', device: 'pwa' }));
+    await collectMessages(ws, 3);
+    gameState.arm();
+    gameState.buzz('P1', 'Alice');
+    gameState.correct();
+
+    const p = collectMessages(ws, 2, 500);
+    ws.send(JSON.stringify({ type: 'reset' }));
+    const msgs = await p;
+    expect(msgs.find((m) => m.type === 'new_game')).toBeDefined();
+    expect(msgs.find((m) => m.type === 'score_update')).toBeDefined();
+    expect(gameState.state).toBe('waiting');
+    ws.close();
+  });
+});
+
+describe('register — reconnexion même playerId', () => {
+  let server, wss, port, gameState;
+  beforeEach(async () => ({ server, wss, port, gameState } = await createTestServer()));
+  afterEach((done) => { wss.clients.forEach((c) => c.terminate()); server.close(done); });
+
+  test('réenregistrer le même playerId depuis une nouvelle connexion nettoie l\'ancienne', async () => {
+    const ws1 = await connect(port);
+    ws1.send(JSON.stringify({ type: 'register', playerId: 'P1', name: 'Alice', device: 'pwa' }));
+    await collectMessages(ws1, 3);
+
+    // Second connection registers with the same playerId
+    const ws2 = await connect(port);
+    const p = collectMessages(ws2, 3, 500);
+    ws2.send(JSON.stringify({ type: 'register', playerId: 'P1', name: 'Alice2', device: 'pwa' }));
+    const msgs = await p;
+    expect(msgs.find((m) => m.type === 'game_state')).toBeDefined();
+    expect(gameState.scores['P1']).toBe(0);
+    ws1.close();
+    ws2.close();
+  });
+});
+
+describe('roundTimeout — expiration du timer', () => {
+  test('arm avec roundTimeout déclenche passage à waiting après expiration', async () => {
+    const s = http.createServer();
+    const { wss: w2 } = setupWebSocket(s, { ...TEST_CONFIG, roundTimeout: 1 });
+    await new Promise((resolve) => s.listen(0, resolve));
+    const p2 = s.address().port;
+
+    const ws = await connect(p2);
+    ws.send(JSON.stringify({ type: 'register', playerId: 'P1', name: 'Alice', device: 'pwa' }));
+    await collectMessages(ws, 3);
+
+    // arm via WebSocket message → starts the 1-second timer inside the handler
+    ws.send(JSON.stringify({ type: 'arm' }));
+    await collectMessages(ws, 2, 300); // consume arm + game_state:armed
+
+    // Wait for the timeout to fire (roundTimeout=1s → waiting)
+    const p = collectMessages(ws, 1, 2000);
+    const msgs = await p;
+    expect(msgs.find((m) => m.type === 'game_state' && m.state === 'waiting')).toBeDefined();
+
+    ws.close();
+    await new Promise((resolve) => { w2.clients.forEach((c) => c.terminate()); s.close(resolve); });
+  }, 5000);
+});
