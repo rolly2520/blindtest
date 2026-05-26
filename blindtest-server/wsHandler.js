@@ -64,6 +64,11 @@ function setupWebSocket(server, config) {
         case 'register': {
           const { playerId, name, device } = msg;
           if (!playerId || !name) return;
+          // Clean up old connection if this playerId was already registered
+          const existingEntry = players.get(playerId);
+          if (existingEntry && existingEntry.ws !== ws) {
+            wsToPlayer.delete(existingEntry.ws);
+          }
           players.set(playerId, { name, device, ws });
           wsToPlayer.set(ws, playerId);
           gameState.registerPlayer(playerId);
@@ -155,7 +160,11 @@ function setupWebSocket(server, config) {
         players.delete(playerId);
       }
     });
+
+    ws.on('error', () => {});
   });
+
+  wss.on('error', (err) => { console.error('[WS Server Error]', err.message); });
 
   return { wss, gameState };
 }
