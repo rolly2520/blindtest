@@ -116,7 +116,8 @@
     if (!name) return;
     initAudio();
     playerName = name;
-    playerId = 'PWA_' + Math.random().toString(36).slice(2, 8).toUpperCase();
+    playerId = localStorage.getItem('blindtest_id') || 'PWA_' + Math.random().toString(36).slice(2, 8).toUpperCase();
+    localStorage.setItem('blindtest_id', playerId);
     localStorage.setItem('blindtest_name', name);
     document.getElementById('player-name-display').textContent = name;
     document.getElementById('name-screen').style.display = 'none';
@@ -136,7 +137,7 @@
     };
     ws.onclose = () => { document.getElementById('conn-dot').classList.remove('ok'); setTimeout(connectWS, 3000); };
     ws.onerror = () => ws.close();
-    ws.onmessage = ({ data }) => handleMessage(JSON.parse(data));
+    ws.onmessage = ({ data }) => { try { handleMessage(JSON.parse(data)); } catch {} };
   }
 
   function handleMessage(msg) {

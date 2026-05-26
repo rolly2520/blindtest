@@ -27,6 +27,13 @@ function setupWebSocket(server, config) {
     return result;
   }
 
+  function isDisplay(ws) {
+    const pid = wsToPlayer.get(ws);
+    if (!pid) return false;
+    const player = players.get(pid);
+    return player && player.device === 'display';
+  }
+
   function startRoundTimer() {
     clearTimeout(roundTimer);
     if (config.roundTimeout > 0) {
@@ -64,6 +71,7 @@ function setupWebSocket(server, config) {
         case 'register': {
           const { playerId, name, device } = msg;
           if (!playerId || !name) return;
+          if (!players.has(playerId) && players.size >= config.maxPlayers) return;
           // Clean up old connection if this playerId was already registered
           const existingEntry = players.get(playerId);
           if (existingEntry && existingEntry.ws !== ws) {
@@ -75,6 +83,16 @@ function setupWebSocket(server, config) {
           sendTo(ws, { type: 'game_state', state: gameState.state });
           sendTo(ws, { type: 'score_update', scores: gameState.getScores() });
           broadcast({ type: 'players_update', players: getPlayerNames() });
+          // Re-send buzz result if a round is in progress
+          if (gameState.state === 'buzzed' && gameState.winner) {
+            sendTo(ws, {
+              type: 'buzz_result',
+              winner: gameState.winner,
+              name: gameState.winnerName,
+              latency: 0,
+              scores: gameState.getScores()
+            });
+          }
           break;
         }
 
@@ -101,6 +119,7 @@ function setupWebSocket(server, config) {
         }
 
         case 'arm': {
+          if (!isDisplay(ws)) return;
           if (!gameState.arm()) return;
           startRoundTimer();
           broadcast({ type: 'arm', round: gameState.round });
@@ -109,6 +128,7 @@ function setupWebSocket(server, config) {
         }
 
         case 'correct': {
+          if (!isDisplay(ws)) return;
           if (!gameState.correct()) return;
           clearRoundTimer();
           broadcast({ type: 'score_update', scores: gameState.getScores() });
@@ -117,6 +137,7 @@ function setupWebSocket(server, config) {
         }
 
         case 'wrong': {
+          if (!isDisplay(ws)) return;
           if (!gameState.wrong()) return;
           if (gameState.state === 'armed') {
             startRoundTimer();
@@ -130,6 +151,7 @@ function setupWebSocket(server, config) {
         }
 
         case 'pause': {
+          if (!isDisplay(ws)) return;
           if (!gameState.pause()) return;
           clearRoundTimer();
           broadcast({ type: 'game_state', state: 'waiting' });
@@ -137,6 +159,7 @@ function setupWebSocket(server, config) {
         }
 
         case 'reset': {
+          if (!isDisplay(ws)) return;
           clearRoundTimer();
           exportScores(gameState.getScores());
           gameState.reset();

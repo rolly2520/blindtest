@@ -116,31 +116,31 @@ describe('contrôles animateur', () => {
   });
 
   test('correct diffuse score_update + game_state:scoring', async () => {
-    const ws = await connect(port);
-    ws.send(JSON.stringify({ type: 'register', playerId: 'P1', name: 'Alice', device: 'pwa' }));
-    await collectMessages(ws, 3);
+    const wsDisplay = await connect(port);
+    wsDisplay.send(JSON.stringify({ type: 'register', playerId: 'DISPLAY', name: 'Affichage', device: 'display' }));
+    await collectMessages(wsDisplay, 3);
     gameState.arm();
-    gameState.buzz('P1', 'Alice');
-    const p = collectMessages(ws, 2, 500);
-    ws.send(JSON.stringify({ type: 'correct' }));
+    gameState.buzz('DISPLAY', 'Affichage');
+    const p = collectMessages(wsDisplay, 2, 500);
+    wsDisplay.send(JSON.stringify({ type: 'correct' }));
     const msgs = await p;
     expect(msgs.find((m) => m.type === 'score_update')).toBeDefined();
     expect(msgs.find((m) => m.type === 'game_state' && m.state === 'scoring')).toBeDefined();
-    ws.close();
+    wsDisplay.close();
   });
 
   test('wrong avec allowRebuzz diffuse rebuzz + game_state:armed', async () => {
-    const ws = await connect(port);
-    ws.send(JSON.stringify({ type: 'register', playerId: 'P1', name: 'Alice', device: 'pwa' }));
-    await collectMessages(ws, 3);
+    const wsDisplay = await connect(port);
+    wsDisplay.send(JSON.stringify({ type: 'register', playerId: 'DISPLAY', name: 'Affichage', device: 'display' }));
+    await collectMessages(wsDisplay, 3);
     gameState.arm();
-    gameState.buzz('P1', 'Alice');
-    const p = collectMessages(ws, 2, 500);
-    ws.send(JSON.stringify({ type: 'wrong' }));
+    gameState.buzz('DISPLAY', 'Affichage');
+    const p = collectMessages(wsDisplay, 2, 500);
+    wsDisplay.send(JSON.stringify({ type: 'wrong' }));
     const msgs = await p;
     expect(msgs.find((m) => m.type === 'rebuzz')).toBeDefined();
     expect(msgs.find((m) => m.type === 'game_state' && m.state === 'armed')).toBeDefined();
-    ws.close();
+    wsDisplay.close();
   });
 
   test('pause diffuse game_state:waiting', async () => {
@@ -252,19 +252,19 @@ describe('wrong — sans rebuzz', () => {
     await new Promise((resolve) => s.listen(0, resolve));
     const p2 = s.address().port;
 
-    const ws = await connect(p2);
-    ws.send(JSON.stringify({ type: 'register', playerId: 'P1', name: 'Alice', device: 'pwa' }));
-    await collectMessages(ws, 3);
+    const wsDisplay = await connect(p2);
+    wsDisplay.send(JSON.stringify({ type: 'register', playerId: 'DISPLAY', name: 'Affichage', device: 'display' }));
+    await collectMessages(wsDisplay, 3);
     gs2.arm();
-    gs2.buzz('P1', 'Alice');
+    gs2.buzz('DISPLAY', 'Affichage');
 
-    const p = collectMessages(ws, 1, 500);
-    ws.send(JSON.stringify({ type: 'wrong' }));
+    const p = collectMessages(wsDisplay, 1, 500);
+    wsDisplay.send(JSON.stringify({ type: 'wrong' }));
     const msgs = await p;
     expect(msgs.find((m) => m.type === 'game_state' && m.state === 'scoring')).toBeDefined();
     expect(msgs.find((m) => m.type === 'rebuzz')).toBeUndefined();
 
-    ws.close();
+    wsDisplay.close();
     await new Promise((resolve) => { w2.clients.forEach((c) => c.terminate()); s.close(resolve); });
   });
 });
@@ -275,20 +275,20 @@ describe('reset', () => {
   afterEach((done) => { wss.clients.forEach((c) => c.terminate()); server.close(done); });
 
   test('reset diffuse new_game + score_update', async () => {
-    const ws = await connect(port);
-    ws.send(JSON.stringify({ type: 'register', playerId: 'P1', name: 'Alice', device: 'pwa' }));
-    await collectMessages(ws, 3);
+    const wsDisplay = await connect(port);
+    wsDisplay.send(JSON.stringify({ type: 'register', playerId: 'DISPLAY', name: 'Affichage', device: 'display' }));
+    await collectMessages(wsDisplay, 3);
     gameState.arm();
-    gameState.buzz('P1', 'Alice');
+    gameState.buzz('DISPLAY', 'Affichage');
     gameState.correct();
 
-    const p = collectMessages(ws, 2, 500);
-    ws.send(JSON.stringify({ type: 'reset' }));
+    const p = collectMessages(wsDisplay, 2, 500);
+    wsDisplay.send(JSON.stringify({ type: 'reset' }));
     const msgs = await p;
     expect(msgs.find((m) => m.type === 'new_game')).toBeDefined();
     expect(msgs.find((m) => m.type === 'score_update')).toBeDefined();
     expect(gameState.state).toBe('waiting');
-    ws.close();
+    wsDisplay.close();
   });
 });
 
@@ -322,7 +322,7 @@ describe('roundTimeout — expiration du timer', () => {
     const p2 = s.address().port;
 
     const ws = await connect(p2);
-    ws.send(JSON.stringify({ type: 'register', playerId: 'P1', name: 'Alice', device: 'pwa' }));
+    ws.send(JSON.stringify({ type: 'register', playerId: 'DISPLAY', name: 'Affichage', device: 'display' }));
     await collectMessages(ws, 3);
 
     // arm via WebSocket message → starts the 1-second timer inside the handler

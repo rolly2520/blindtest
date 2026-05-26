@@ -114,7 +114,7 @@
     };
     ws.onclose = () => { setConn(false); setTimeout(connectWS, 3000); };
     ws.onerror  = () => ws.close();
-    ws.onmessage = ({ data }) => handleMessage(JSON.parse(data));
+    ws.onmessage = ({ data }) => { try { handleMessage(JSON.parse(data)); } catch {} };
   }
 
   function setConn(ok) {
@@ -189,7 +189,14 @@
         const card = document.createElement('div');
         card.className = 'player-card';
         card.dataset.pid = pid;
-        card.innerHTML = `<div class="p-name">${playerNames[pid] || pid}</div><div class="p-score">${score}</div>`;
+        const nameDiv = document.createElement('div');
+        nameDiv.className = 'p-name';
+        nameDiv.textContent = playerNames[pid] || pid;
+        const scoreDiv = document.createElement('div');
+        scoreDiv.className = 'p-score';
+        scoreDiv.textContent = score;
+        card.appendChild(nameDiv);
+        card.appendChild(scoreDiv);
         container.appendChild(card);
       });
   }
