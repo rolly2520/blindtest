@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>BlindTest Buzzer</title>
+  <link rel="manifest" href="/manifest.json">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      height: 100vh; height: 100dvh;
+      display: flex; flex-direction: column;
+      overflow: hidden;
+      user-select: none; -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+    #name-screen {
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      height: 100%; background: #1a1a2e; color: white;
+      gap: 24px; padding: 32px;
+    }
+    #name-screen h1 { font-size: 2.5rem; }
+    #name-screen input {
+      width: 100%; max-width: 320px;
+      padding: 14px 20px; font-size: 1.3rem;
+      border: 2px solid #444; border-radius: 12px;
+      background: #2a2a3e; color: white;
+      text-align: center; outline: none;
+    }
+    #name-screen input:focus { border-color: #22c55e; }
+    #join-btn {
+      padding: 14px 48px; font-size: 1.2rem; font-weight: bold;
+      background: #22c55e; color: white;
+      border: none; border-radius: 12px; cursor: pointer;
+    }
+    #buzzer-screen { display: none; flex-direction: column; height: 100%; }
+    #player-info {
+      padding: 10px 20px; background: #111;
+      color: #888; font-size: 0.85rem; text-align: center; flex-shrink: 0;
+    }
+    #buzz-btn {
+      flex: 1; border: none; cursor: pointer;
+      font-size: 2.8rem; font-weight: bold; color: white;
+      letter-spacing: 3px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 16px; background: #333;
+      transition: background-color 0.25s;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #buzz-btn:disabled { cursor: not-allowed; }
+    #buzz-btn.armed   { background: #16a34a; }
+    #buzz-btn.armed:active { background: #15803d; transform: scale(0.98); }
+    #buzz-btn.winner  { background: #2563eb; animation: pulse 0.5s ease-in-out 3; }
+    #buzz-btn.loser   { background: #dc2626; }
+    #status-sub { font-size: 1rem; font-weight: normal; opacity: 0.75; letter-spacing: 1px; }
+    @keyframes pulse {
+      0%, 100% { background: #2563eb; }
+      50%       { background: #60a5fa; }
+    }
+    #conn-dot {
+      position: fixed; bottom: 12px; right: 12px;
+      width: 10px; height: 10px; border-radius: 50%;
+      background: #dc2626; transition: background 0.3s;
+    }
+    #conn-dot.ok { background: #22c55e; }
+  </style>
+</head>
+<body>
+
+<div id="name-screen">
+  <h1>🎵 BlindTest</h1>
+  <input type="text" id="name-input" placeholder="Ton prénom" maxlength="20"
+         autocomplete="off" enterkeyhint="done">
+  <button id="join-btn">Rejoindre</button>
+</div>
+
+<div id="buzzer-screen">
+  <div id="player-info">Joueur : <strong id="player-name-display"></strong></div>
+  <button id="buzz-btn" disabled>
+    <span id="btn-label">EN ATTENTE…</span>
+    <span id="status-sub"></span>
+  </button>
+</div>
+
+<div id="conn-dot"></div>
+
+<script>
+  let audioCtx = null, playerId = null, playerName = null, gameState = 'waiting', ws = null;
+
+  function initAudio() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  }
+
+  function beep(freq, dur, delay = 0) {
+    if (!audioCtx) return;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.frequency.value = freq; osc.type = 'square';
+    const t = audioCtx.currentTime + delay;
+    gain.gain.setValueAtTime(0.08, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur / 1000);
+    osc.start(t); osc.stop(t + dur / 1000 + 0.02);
+  }
+
+  const savedName = localStorage.getItem('blindtest_name');
+  if (savedName) document.getElementById('name-input').value = savedName;
+
+  function joinGame() {
+    const name = document.getElementById('name-input').value.trim();
+    if (!name) return;
+    initAudio();
+    playerName = name;
+    playerId = 'PWA_' + Math.random().toString(36).slice(2, 8).toUpperCase();
+    localStorage.setItem('blindtest_name', name);
+    document.getElementById('player-name-display').textContent = name;
+    document.getElementById('name-screen').style.display = 'none';
+    document.getElementById('buzzer-screen').style.display = 'flex';
+    connectWS();
+  }
+
+  document.getElementById('join-btn').addEventListener('click', joinGame);
+  document.getElementById('name-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinGame(); });
+
+  function connectWS() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(`${proto}//${location.host}`);
+    ws.onopen = () => {
+      document.getElementById('conn-dot').classList.add('ok');
+      ws.send(JSON.stringify({ type: 'register', playerId, name: playerName, device: 'pwa' }));
+    };
+    ws.onclose = () => { document.getElementById('conn-dot').classList.remove('ok'); setTimeout(connectWS, 3000); };
+    ws.onerror = () => ws.close();
+    ws.onmessage = ({ data }) => handleMessage(JSON.parse(data));
+  }
+
+  function handleMessage(msg) {
+    switch (msg.type) {
+      case 'game_state': applyState(msg.state); break;
+      case 'arm':        applyState('armed');   break;
+      case 'rebuzz':     applyState('armed');   break;
+      case 'new_game':   applyState('waiting'); break;
+      case 'buzz_result':
+        applyState(msg.winner === playerId ? 'winner' : 'loser'); break;
+    }
+  }
+
+  function applyState(state) {
+    gameState = state;
+    const btn = document.getElementById('buzz-btn');
+    const label = document.getElementById('btn-label');
+    const sub = document.getElementById('status-sub');
+    btn.className = ''; btn.disabled = true; sub.textContent = '';
+    switch (state) {
+      case 'waiting': case 'scoring':
+        label.textContent = 'EN ATTENTE…'; break;
+      case 'armed':
+        btn.classList.add('armed'); btn.disabled = false;
+        label.textContent = 'BUZZER !';
+        beep(880, 60); break;
+      case 'winner':
+        btn.classList.add('winner');
+        label.textContent = '🏆 TU AS BUZZÉ !';
+        beep(523, 150); beep(659, 150, 0.18); beep(784, 200, 0.36);
+        if (navigator.vibrate) navigator.vibrate([200, 100, 200]); break;
+      case 'loser':
+        btn.classList.add('loser');
+        label.textContent = 'TROP LENT !';
+        sub.textContent = 'Attends la prochaine manche';
+        if (navigator.vibrate) navigator.vibrate(300); break;
+    }
+  }
+
+  document.getElementById('buzz-btn').addEventListener('click', () => {
+    if (gameState !== 'armed' || !ws || ws.readyState !== WebSocket.OPEN) return;
+    initAudio(); beep(1200, 80);
+    if (navigator.vibrate) navigator.vibrate(150);
+    ws.send(JSON.stringify({ type: 'buzz', playerId, ts: Date.now() }));
+  });
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+</script>
+</body>
+</html>
