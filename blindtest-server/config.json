@@ -1,0 +1,7 @@
+{
+  "maxPlayers": 8,
+  "roundTimeout": 30,
+  "pointsPerRound": 1,
+  "allowRebuzz": true,
+  "serverPort": 3000
+}

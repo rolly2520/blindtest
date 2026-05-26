@@ -1,0 +1,19 @@
+{
+  "name": "blindtest-server",
+  "version": "1.0.0",
+  "description": "Serveur BlindTest — WebSocket + PWA",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "jest --runInBand",
+    "test:watch": "jest --watch",
+    "test:coverage": "jest --coverage --runInBand"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "ws": "^8.16.0"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0"
+  }
+}
