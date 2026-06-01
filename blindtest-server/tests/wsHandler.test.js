@@ -338,3 +338,71 @@ describe('roundTimeout — expiration du timer', () => {
     await new Promise((resolve) => { w2.clients.forEach((c) => c.terminate()); s.close(resolve); });
   }, 5000);
 });
+
+describe('rename', () => {
+  let server, wss, port;
+  beforeEach(async () => ({ server, wss, port } = await createTestServer()));
+  afterEach((done) => { wss.clients.forEach((c) => c.terminate()); server.close(done); });
+
+  test('le display peut renommer un joueur et tous les clients reçoivent players_update', async () => {
+    const display = await connect(port);
+    const buzzer  = await connect(port);
+
+    display.send(JSON.stringify({ type: 'register', playerId: 'DISPLAY', name: 'Affichage', device: 'display' }));
+    await collectMessages(display, 3, 200);
+
+    buzzer.send(JSON.stringify({ type: 'register', playerId: 'P1', name: 'P1', device: 'esp32' }));
+    await collectMessages(buzzer, 3, 200);
+
+    const displayMsgs = collectMessages(display, 1, 400);
+    const buzzerMsgs  = collectMessages(buzzer,  1, 400);
+
+    display.send(JSON.stringify({ type: 'rename', playerId: 'P1', name: 'Alice' }));
+
+    const [dmsg] = await displayMsgs;
+    const [bmsg] = await buzzerMsgs;
+
+    expect(dmsg.type).toBe('players_update');
+    expect(dmsg.players['P1']).toBe('Alice');
+    expect(bmsg.type).toBe('players_update');
+    expect(bmsg.players['P1']).toBe('Alice');
+  });
+
+  test('un non-display ne peut pas renommer', async () => {
+    const buzzer = await connect(port);
+    buzzer.send(JSON.stringify({ type: 'register', playerId: 'P1', name: 'P1', device: 'esp32' }));
+    await collectMessages(buzzer, 3, 200);
+
+    const msgs = collectMessages(buzzer, 1, 300);
+    buzzer.send(JSON.stringify({ type: 'rename', playerId: 'P1', name: 'Hacker' }));
+    const received = await msgs;
+
+    expect(received.some(m => m.type === 'players_update' && m.players && m.players['P1'] === 'Hacker')).toBe(false);
+  });
+
+  test('le renommage persiste après reconnexion du buzzer', async () => {
+    const display = await connect(port);
+    display.send(JSON.stringify({ type: 'register', playerId: 'DISPLAY', name: 'Affichage', device: 'display' }));
+    await collectMessages(display, 3, 200);
+
+    const buzzer = await connect(port);
+    buzzer.send(JSON.stringify({ type: 'register', playerId: 'P1', name: 'P1', device: 'esp32' }));
+    await collectMessages(buzzer, 3, 200);
+
+    display.send(JSON.stringify({ type: 'rename', playerId: 'P1', name: 'Alice' }));
+    await collectMessages(display, 1, 300);
+
+    buzzer.terminate();
+    await new Promise(r => setTimeout(r, 100));
+    const buzzer2 = await connect(port);
+
+    const msgs = collectMessages(display, 2, 400);
+    buzzer2.send(JSON.stringify({ type: 'register', playerId: 'P1', name: 'P1', device: 'esp32' }));
+    const received = await msgs;
+
+    const update = received.find(m => m.type === 'players_update');
+    expect(update).toBeDefined();
+    expect(update.players['P1']).toBe('Alice');
+    buzzer2.terminate();
+  });
+});

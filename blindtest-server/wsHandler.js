@@ -7,6 +7,7 @@ function setupWebSocket(server, config) {
   const wss = new WebSocketServer({ server });
   const gameState = new GameState(config);
   const players = new Map(); // playerId -> { name, device, ws }
+  const playerAliases = new Map(); // playerId -> alias personnalisé
   const wsToPlayer = new Map(); // ws -> playerId
   let roundTimer = null;
 
@@ -23,7 +24,9 @@ function setupWebSocket(server, config) {
 
   function getPlayerNames() {
     const result = {};
-    players.forEach(({ name }, pid) => { result[pid] = name; });
+    players.forEach(({ name }, pid) => {
+      result[pid] = playerAliases.get(pid) || name;
+    });
     return result;
   }
 
@@ -77,12 +80,17 @@ function setupWebSocket(server, config) {
           if (existingEntry && existingEntry.ws !== ws) {
             wsToPlayer.delete(existingEntry.ws);
           }
+          const hasAlias = playerAliases.has(playerId);
           players.set(playerId, { name, device, ws });
           wsToPlayer.set(ws, playerId);
           gameState.registerPlayer(playerId);
           sendTo(ws, { type: 'game_state', state: gameState.state });
           sendTo(ws, { type: 'score_update', scores: gameState.getScores() });
-          broadcast({ type: 'players_update', players: getPlayerNames() });
+          if (hasAlias) {
+            broadcast({ type: 'players_update', players: getPlayerNames() });
+          } else {
+            sendTo(ws, { type: 'players_update', players: getPlayerNames() });
+          }
           // Re-send buzz result if a round is in progress
           if (gameState.state === 'buzzed' && gameState.winner) {
             sendTo(ws, {
@@ -171,6 +179,17 @@ function setupWebSocket(server, config) {
 
         case 'ping': {
           sendTo(ws, { type: 'pong' });
+          break;
+        }
+
+        case 'rename': {
+          if (!isDisplay(ws)) return;
+          const { playerId, name } = msg;
+          if (!playerId || typeof name !== 'string') return;
+          const trimmed = name.trim().slice(0, 32);
+          if (!trimmed) return;
+          playerAliases.set(playerId, trimmed);
+          broadcast({ type: 'players_update', players: getPlayerNames() });
           break;
         }
       }
