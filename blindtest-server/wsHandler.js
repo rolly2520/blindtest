@@ -80,17 +80,12 @@ function setupWebSocket(server, config) {
           if (existingEntry && existingEntry.ws !== ws) {
             wsToPlayer.delete(existingEntry.ws);
           }
-          const hasAlias = playerAliases.has(playerId);
           players.set(playerId, { name, device, ws });
           wsToPlayer.set(ws, playerId);
           gameState.registerPlayer(playerId);
           sendTo(ws, { type: 'game_state', state: gameState.state });
           sendTo(ws, { type: 'score_update', scores: gameState.getScores() });
-          if (hasAlias) {
-            broadcast({ type: 'players_update', players: getPlayerNames() });
-          } else {
-            sendTo(ws, { type: 'players_update', players: getPlayerNames() });
-          }
+          broadcast({ type: 'players_update', players: getPlayerNames() });
           // Re-send buzz result if a round is in progress
           if (gameState.state === 'buzzed' && gameState.winner) {
             sendTo(ws, {

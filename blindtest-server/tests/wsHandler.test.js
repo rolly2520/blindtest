@@ -352,7 +352,10 @@ describe('rename', () => {
     await collectMessages(display, 3, 200);
 
     buzzer.send(JSON.stringify({ type: 'register', playerId: 'P1', name: 'P1', device: 'esp32' }));
-    await collectMessages(buzzer, 3, 200);
+    await Promise.all([
+      collectMessages(buzzer, 3, 200),
+      collectMessages(display, 1, 200), // players_update broadcasted to display when buzzer joins
+    ]);
 
     const displayMsgs = collectMessages(display, 1, 400);
     const buzzerMsgs  = collectMessages(buzzer,  1, 400);
