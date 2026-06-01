@@ -58,6 +58,14 @@
     .player-card.winner { border-color: #3b82f6; background: #0f1f3a; }
     .player-card .p-name { font-size: 1.1rem; color: #aaa; margin-bottom: 4px; }
     .player-card .p-score { font-size: 3.5rem; font-weight: 900; line-height: 1; }
+    .p-name { cursor: pointer; }
+    .p-name:hover { color: #f0f0f0; text-decoration: underline dotted; }
+    .p-name-input {
+      background: #222; color: #f0f0f0; border: 1px solid #555;
+      border-radius: 6px; padding: 2px 8px;
+      font-size: 1.1rem; text-align: center;
+      width: 100%; outline: none;
+    }
     #controls {
       padding: 16px 20px; display: flex; flex-wrap: wrap;
       gap: 10px; justify-content: center;
@@ -191,7 +199,9 @@
         card.dataset.pid = pid;
         const nameDiv = document.createElement('div');
         nameDiv.className = 'p-name';
+        nameDiv.dataset.pid = pid;
         nameDiv.textContent = playerNames[pid] || pid;
+        nameDiv.addEventListener('click', () => startRename(nameDiv, pid));
         const scoreDiv = document.createElement('div');
         scoreDiv.className = 'p-score';
         scoreDiv.textContent = score;
@@ -199,6 +209,46 @@
         card.appendChild(scoreDiv);
         container.appendChild(card);
       });
+  }
+
+  function startRename(nameDiv, pid) {
+    const current = nameDiv.textContent;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'p-name-input';
+    input.value = current;
+    input.maxLength = 32;
+    nameDiv.replaceWith(input);
+    input.focus();
+    input.select();
+
+    function commit() {
+      const trimmed = input.value.trim();
+      const newName = trimmed || current;
+      const newDiv = document.createElement('div');
+      newDiv.className = 'p-name';
+      newDiv.textContent = newName;
+      newDiv.dataset.pid = pid;
+      newDiv.addEventListener('click', () => startRename(newDiv, pid));
+      input.replaceWith(newDiv);
+      if (trimmed && trimmed !== current) {
+        playerNames[pid] = newName;
+        send({ type: 'rename', playerId: pid, name: newName });
+      }
+    }
+
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); commit(); }
+      if (e.key === 'Escape') {
+        const cancelDiv = document.createElement('div');
+        cancelDiv.className = 'p-name';
+        cancelDiv.textContent = current;
+        cancelDiv.dataset.pid = pid;
+        cancelDiv.addEventListener('click', () => startRename(cancelDiv, pid));
+        input.replaceWith(cancelDiv);
+      }
+    });
+    input.addEventListener('blur', commit);
   }
 
   document.getElementById('btn-arm').addEventListener('click',     () => send({ type: 'arm' }));
