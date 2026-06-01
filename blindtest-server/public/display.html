@@ -83,6 +83,60 @@
     #btn-wrong   { background: #d97706; color: white; }
     #btn-pause   { background: #4b5563; color: white; }
     #btn-reset   { background: #dc2626; color: white; }
+    /* Panneau musique */
+    #music-panel {
+      border-top: 1px solid #1a1a1a; background: #060606; flex-shrink: 0;
+    }
+    #music-header {
+      padding: 10px 20px; cursor: pointer; display: flex;
+      align-items: center; justify-content: space-between;
+      user-select: none;
+    }
+    #music-header:hover { background: #0d0d0d; }
+    #music-toggle-icon { transition: transform 0.2s; }
+    #music-panel.open #music-toggle-icon { transform: rotate(180deg); }
+    #music-body { display: none; padding: 0 16px 16px; }
+    #music-panel.open #music-body { display: block; }
+    #music-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .music-tab {
+      padding: 6px 16px; border: 1px solid #333; border-radius: 8px;
+      background: #111; color: #888; cursor: pointer; font-size: 0.85rem;
+    }
+    .music-tab.active { background: #1e3a5f; color: #60a5fa; border-color: #2563eb; }
+    .music-tab-panel { display: none; }
+    .music-tab-panel.active { display: block; }
+    #music-now-playing {
+      font-size: 0.9rem; color: #60a5fa; margin-bottom: 10px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.3em;
+    }
+    #music-controls { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .music-btn {
+      padding: 7px 16px; font-size: 0.85rem; border: none;
+      border-radius: 8px; cursor: pointer; font-weight: bold;
+    }
+    #btn-music-play { background: #16a34a; color: white; }
+    #btn-music-stop { background: #4b5563; color: white; }
+    #music-progress-wrap {
+      flex: 1; display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: #666;
+    }
+    #music-progress {
+      flex: 1; height: 4px; -webkit-appearance: none; appearance: none;
+      background: #333; border-radius: 2px; cursor: pointer; outline: none;
+    }
+    #music-progress::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 12px; height: 12px;
+      border-radius: 50%; background: #3b82f6; cursor: pointer;
+    }
+    .music-track-list { max-height: 220px; overflow-y: auto; }
+    .music-track-item {
+      padding: 8px 12px; border-radius: 8px; cursor: pointer;
+      font-size: 0.9rem; color: #ccc; display: flex; align-items: center; gap: 8px;
+    }
+    .music-track-item:hover { background: #161616; }
+    .music-track-item.playing { background: #0f1f3a; color: #60a5fa; }
+    .music-track-item::before { content: '♪'; color: #444; font-style: normal; }
+    .music-track-item.playing::before { content: '▶'; color: #3b82f6; }
+    .music-empty { color: #555; font-size: 0.85rem; padding: 8px 0; }
   </style>
 </head>
 <body>
@@ -108,6 +162,49 @@
   <button class="ctrl" id="btn-pause"   disabled>⏸ Pause</button>
   <button class="ctrl" id="btn-reset">↺ Nouvelle partie</button>
 </div>
+
+<div id="music-panel">
+  <div id="music-header" onclick="toggleMusic()">
+    <span>🎵 Musique</span>
+    <div style="display:flex;align-items:center;gap:12px">
+      <button class="music-btn" id="btn-usb-refresh"
+        onclick="event.stopPropagation();loadUsbTracks()"
+        style="background:#1a1a1a;color:#888;padding:5px 12px;font-size:0.8rem">
+        ↺ Rafraîchir USB
+      </button>
+      <span id="music-toggle-icon">▲</span>
+    </div>
+  </div>
+  <div id="music-body">
+    <div id="music-now-playing">Aucune piste sélectionnée</div>
+    <div id="music-controls">
+      <button class="music-btn" id="btn-music-play"  onclick="musicPlay()">▶ Play</button>
+      <button class="music-btn" id="btn-music-stop"  onclick="musicStop()">■ Stop</button>
+      <div id="music-progress-wrap">
+        <span id="music-time-current">0:00</span>
+        <input type="range" id="music-progress" value="0" min="0" step="0.1"
+               oninput="musicSeek(this.value)">
+        <span id="music-time-total">0:00</span>
+      </div>
+    </div>
+    <div id="music-tabs">
+      <button class="music-tab active" onclick="switchMusicTab('local', this)">Fichiers locaux</button>
+      <button class="music-tab"        onclick="switchMusicTab('usb',   this)">Clé USB</button>
+    </div>
+    <div id="tab-local" class="music-tab-panel active">
+      <div class="music-track-list" id="local-track-list">
+        <div class="music-empty">Chargement…</div>
+      </div>
+    </div>
+    <div id="tab-usb" class="music-tab-panel">
+      <div class="music-track-list" id="usb-track-list">
+        <div class="music-empty">Cliquez sur "Rafraîchir USB" pour scanner la clé.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<audio id="music-audio"></audio>
 
 <script>
   let ws = null;
@@ -263,6 +360,121 @@
   document.getElementById('btn-reset').addEventListener('click',   () => {
     if (confirm('Remettre les scores à zéro ?')) send({ type: 'reset' });
   });
+
+  // ─── Lecteur musical ─────────────────────────────────
+  const audio = document.getElementById('music-audio');
+
+  function toggleMusic() {
+    document.getElementById('music-panel').classList.toggle('open');
+  }
+
+  function switchMusicTab(tab, btn) {
+    document.querySelectorAll('.music-tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.music-tab-panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-' + tab).classList.add('active');
+    if (tab === 'usb') {
+      const list = document.getElementById('usb-track-list');
+      if (list.querySelector('.music-empty')) loadUsbTracks();
+    }
+  }
+
+  function fmtTime(sec) {
+    const s = Math.floor(sec);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '00')}`;
+  }
+
+  function musicPlay() {
+    if (!audio.src) return;
+    if (audio.paused) {
+      audio.play();
+      document.getElementById('btn-music-play').textContent = '⏸ Pause';
+    } else {
+      audio.pause();
+      document.getElementById('btn-music-play').textContent = '▶ Play';
+    }
+  }
+
+  function musicStop() {
+    audio.pause();
+    audio.currentTime = 0;
+    document.getElementById('btn-music-play').textContent = '▶ Play';
+    document.getElementById('music-progress').value = 0;
+    document.getElementById('music-time-current').textContent = '0:00';
+    document.querySelectorAll('.music-track-item').forEach(el => el.classList.remove('playing'));
+    document.getElementById('music-now-playing').textContent = 'Aucune piste sélectionnée';
+  }
+
+  function musicSeek(val) {
+    if (audio.duration) audio.currentTime = parseFloat(val);
+  }
+
+  audio.addEventListener('timeupdate', () => {
+    if (!audio.duration) return;
+    document.getElementById('music-progress').max = audio.duration;
+    document.getElementById('music-progress').value = audio.currentTime;
+    document.getElementById('music-time-current').textContent = fmtTime(audio.currentTime);
+    document.getElementById('music-time-total').textContent = fmtTime(audio.duration);
+  });
+
+  audio.addEventListener('ended', () => {
+    document.getElementById('btn-music-play').textContent = '▶ Play';
+    document.querySelectorAll('.music-track-item').forEach(el => el.classList.remove('playing'));
+  });
+
+  function loadTrack(url, name, itemEl) {
+    audio.src = url;
+    audio.load();
+    document.getElementById('music-now-playing').textContent = '♪ ' + name;
+    document.querySelectorAll('.music-track-item').forEach(el => el.classList.remove('playing'));
+    if (itemEl) itemEl.classList.add('playing');
+    audio.play().then(() => {
+      document.getElementById('btn-music-play').textContent = '⏸ Pause';
+    }).catch(() => {});
+  }
+
+  function renderTrackList(containerId, tracks, buildUrl) {
+    const container = document.getElementById(containerId);
+    if (!tracks.length) {
+      container.innerHTML = '<div class="music-empty">Aucun fichier audio trouvé.</div>';
+      return;
+    }
+    container.innerHTML = '';
+    tracks.forEach(track => {
+      const item = document.createElement('div');
+      item.className = 'music-track-item';
+      item.textContent = track.name;
+      item.addEventListener('click', () => loadTrack(buildUrl(track), track.name, item));
+      container.appendChild(item);
+    });
+  }
+
+  async function loadLocalTracks() {
+    try {
+      const res = await fetch('/api/local-tracks');
+      const tracks = await res.json();
+      renderTrackList('local-track-list', tracks, t => t.url);
+    } catch {
+      document.getElementById('local-track-list').innerHTML =
+        '<div class="music-empty">Erreur de chargement.</div>';
+    }
+  }
+
+  async function loadUsbTracks() {
+    document.getElementById('usb-track-list').innerHTML =
+      '<div class="music-empty">Scan en cours…</div>';
+    try {
+      const res = await fetch('/api/usb-tracks');
+      const tracks = await res.json();
+      renderTrackList('usb-track-list', tracks,
+        t => `/api/usb-track?path=${encodeURIComponent(t.path)}`);
+    } catch {
+      document.getElementById('usb-track-list').innerHTML =
+        '<div class="music-empty">Erreur de scan USB.</div>';
+    }
+  }
+
+  loadLocalTracks();
 
   connectWS();
 </script>
