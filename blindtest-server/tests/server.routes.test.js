@@ -1,7 +1,7 @@
 const http = require('http');
 const path = require('path');
 const express = require('express');
-const { createMusicRouter } = require('../musicRoutes');
+const { createMusicRouter, USB_ROOT } = require('../musicRoutes');
 
 function buildApp(fsMock) {
   const app = express();
@@ -47,11 +47,7 @@ describe('GET /api/local-tracks', () => {
 });
 
 describe('GET /api/usb-tracks', () => {
-  test('scanne /media/pi/ récursivement et retourne les MP3/OGG', async () => {
-    // USB_ROOT in musicRoutes.js is the literal string '/media/pi'.
-    // path.join('/media/pi', name) on Windows produces '\media\pi\name' (backslash).
-    // We must use path.join to build keys so they match what scanDir will call readdirSync with.
-    const USB_ROOT = '/media/pi';
+  test('scanne récursivement USB_ROOT et retourne les MP3/OGG', async () => {
     const k1 = path.join(USB_ROOT, 'CLE_USB');
     const k2 = path.join(USB_ROOT, 'CLE_USB', 'subdir');
     const tree = {
@@ -79,7 +75,7 @@ describe('GET /api/usb-tracks', () => {
     expect(data.some(t => t.path.endsWith('track2.ogg'))).toBe(true);
   });
 
-  test("retourne [] si /media/pi/ n'existe pas", async () => {
+  test("retourne [] si USB_ROOT n'existe pas", async () => {
     const fsMock = { existsSync: () => false };
     const { status, body } = await request(buildApp(fsMock), '/api/usb-tracks');
     expect(status).toBe(200);
@@ -88,7 +84,7 @@ describe('GET /api/usb-tracks', () => {
 });
 
 describe('GET /api/usb-track', () => {
-  test('rejette un path hors /media/pi/ (path traversal)', async () => {
+  test('rejette un path hors USB_ROOT (path traversal)', async () => {
     const fsMock = { existsSync: () => true };
     const { status } = await request(buildApp(fsMock), `/api/usb-track?path=${encodeURIComponent('/etc/passwd')}`);
     expect(status).toBe(403);
@@ -96,15 +92,17 @@ describe('GET /api/usb-track', () => {
 
   test('rejette un path traversal avec ..', async () => {
     const fsMock = { existsSync: () => true };
-    const { status } = await request(buildApp(fsMock), `/api/usb-track?path=${encodeURIComponent('/media/pi/../../etc/passwd')}`);
+    const traversal = USB_ROOT + '/../../etc/passwd';
+    const { status } = await request(buildApp(fsMock), `/api/usb-track?path=${encodeURIComponent(traversal)}`);
     expect(status).toBe(403);
   });
 
-  test("retourne 404 si le fichier n'existe pas (ou 403 sur Windows où le path résolu sort de /media/pi)", async () => {
+  test("retourne 404 si le fichier n'existe pas", async () => {
     const fsMock = { existsSync: () => false };
-    const { status } = await request(buildApp(fsMock), `/api/usb-track?path=${encodeURIComponent('/media/pi/CLE/track.mp3')}`);
-    // On Linux: path.resolve('/media/pi/CLE/track.mp3') stays within /media/pi → 404
-    // On Windows: path.resolve('/media/pi/CLE/track.mp3') → C:\media\pi\CLE\track.mp3 → fails guard → 403
+    const validPath = path.posix.join(USB_ROOT, 'CLE', 'track.mp3');
+    const { status } = await request(buildApp(fsMock), `/api/usb-track?path=${encodeURIComponent(validPath)}`);
+    // On Linux: resolves within USB_ROOT → 404
+    // On Windows: path.resolve of a posix path may fall outside → 403 also acceptable
     expect([403, 404]).toContain(status);
   });
 });

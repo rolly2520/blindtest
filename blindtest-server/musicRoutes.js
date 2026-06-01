@@ -1,9 +1,10 @@
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
 const SOUNDS_DIR = path.join(__dirname, 'public', 'sounds');
-const USB_ROOT = '/media/pi';
+const USB_ROOT = `/media/${os.userInfo().username}`;
 const AUDIO_EXTS = new Set(['.mp3', '.ogg']);
 
 function scanDir(fsLib, dir) {
@@ -85,4 +86,4 @@ function createMusicRouter(fsLib = fs) {
   return router;
 }
 
-module.exports = { createMusicRouter };
+module.exports = { createMusicRouter, USB_ROOT };
