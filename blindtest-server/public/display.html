@@ -363,6 +363,7 @@
 
   // ─── Lecteur musical ─────────────────────────────────
   const audio = document.getElementById('music-audio');
+  let usbLoaded = false;
 
   function toggleMusic() {
     document.getElementById('music-panel').classList.toggle('open');
@@ -373,15 +374,12 @@
     document.querySelectorAll('.music-tab-panel').forEach(p => p.classList.remove('active'));
     btn.classList.add('active');
     document.getElementById('tab-' + tab).classList.add('active');
-    if (tab === 'usb') {
-      const list = document.getElementById('usb-track-list');
-      if (list.querySelector('.music-empty')) loadUsbTracks();
-    }
+    if (tab === 'usb' && !usbLoaded) loadUsbTracks();
   }
 
   function fmtTime(sec) {
     const s = Math.floor(sec);
-    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '00')}`;
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   }
 
   function musicPlay() {
@@ -461,6 +459,7 @@
   }
 
   async function loadUsbTracks() {
+    usbLoaded = false;
     document.getElementById('usb-track-list').innerHTML =
       '<div class="music-empty">Scan en cours…</div>';
     try {
@@ -468,6 +467,7 @@
       const tracks = await res.json();
       renderTrackList('usb-track-list', tracks,
         t => `/api/usb-track?path=${encodeURIComponent(t.path)}`);
+      usbLoaded = true;
     } catch {
       document.getElementById('usb-track-list').innerHTML =
         '<div class="music-empty">Erreur de scan USB.</div>';
