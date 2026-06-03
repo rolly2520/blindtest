@@ -10,7 +10,12 @@ const AUDIO_EXTS = new Set(['.mp3', '.ogg']);
 function scanDir(fsLib, dir) {
   const results = [];
   if (!fsLib.existsSync(dir)) return results;
-  const entries = fsLib.readdirSync(dir, { withFileTypes: true });
+  let entries;
+  try {
+    entries = fsLib.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return results;
+  }
   for (const entry of entries) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
@@ -38,11 +43,16 @@ function createMusicRouter(fsLib = fs) {
 
   router.get('/api/usb-tracks', (req, res) => {
     if (!fsLib.existsSync(USB_ROOT)) return res.json([]);
-    const files = scanDir(fsLib, USB_ROOT).map(fullPath => ({
-      name: path.basename(fullPath, path.extname(fullPath)),
-      path: fullPath,
-    }));
-    res.json(files);
+    try {
+      const files = scanDir(fsLib, USB_ROOT).map(fullPath => ({
+        name: path.basename(fullPath, path.extname(fullPath)),
+        path: fullPath,
+      }));
+      res.json(files);
+    } catch (err) {
+      console.error('[USB] Erreur scan:', err.message);
+      res.status(500).json({ error: 'Erreur lecture clé USB', detail: err.message });
+    }
   });
 
   router.get('/api/usb-track', (req, res) => {
