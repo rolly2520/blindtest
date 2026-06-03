@@ -57,8 +57,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=YOUR_USER
-WorkingDirectory=/chemin/vers/blindtest-server
+User=pi
+WorkingDirectory=/home/pi/Blindtest/blindtest-server
 ExecStart=/usr/bin/node server.js
 Restart=always
 RestartSec=5
