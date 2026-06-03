@@ -29,6 +29,14 @@ if [ "$EUID" -ne 0 ]; then
   exit 1
 fi
 
+# ─── Vérification de l'interface ─────────────────────────────────────────────
+if ! ip link show "${IFACE}" >/dev/null 2>&1; then
+  echo "[ERREUR] Interface Wi-Fi '${IFACE}' introuvable." >&2
+  echo "  Interfaces disponibles :" >&2
+  ip link show | grep -E "^[0-9]+:" | awk '{print "    " $2}' >&2
+  exit 1
+fi
+
 echo "=== Setup hotspot BlindTest sur ${IFACE} ==="
 
 # ─── Installation des paquets ─────────────────────────────────────────────────
@@ -131,7 +139,10 @@ EOF
 echo "--- Activation et démarrage du service blindtest..."
 systemctl daemon-reload
 systemctl enable blindtest
-systemctl restart blindtest
+systemctl restart blindtest || {
+  echo "[AVERTISSEMENT] Service blindtest non démarré. Le hotspot est quand même actif." >&2
+  echo "  Vérifier : journalctl -u blindtest" >&2
+}
 
 # ─── Résumé final ────────────────────────────────────────────────────────────
 echo ""
