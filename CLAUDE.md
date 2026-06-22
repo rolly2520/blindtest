@@ -98,3 +98,11 @@ Seul l'état `armed` accepte les messages `buzz`. Le timestamp **serveur** fait 
 - `arduinoWebSockets` (Links2004)
 - `ArduinoJson`
 - Board : ESP32-C3 Mini (via Arduino IDE board manager)
+
+## Tu as accès au NUC via SSH :
+- Host : 192.168.1.54
+- User : pi
+- Mdp : admin
+- Port : 22
+
+Connecte-toi en SSH

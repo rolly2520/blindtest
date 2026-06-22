@@ -83,6 +83,11 @@
     #btn-wrong   { background: #d97706; color: white; }
     #btn-pause   { background: #4b5563; color: white; }
     #btn-reset   { background: #dc2626; color: white; }
+    #btn-shutdown {
+      background: #1a1a1a; color: #ef4444;
+      border: 1px solid #3f1a1a; margin-left: auto;
+    }
+    #btn-shutdown:hover { background: #2a0f0f; }
     /* Panneau musique */
     #music-panel {
       border-top: 1px solid #1a1a1a; background: #060606; flex-shrink: 0;
@@ -137,6 +142,17 @@
     .music-track-item::before { content: '♪'; color: #444; font-style: normal; }
     .music-track-item.playing::before { content: '▶'; color: #3b82f6; }
     .music-empty { color: #555; font-size: 0.85rem; padding: 8px 0; }
+    .playlist-chips {
+      display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;
+    }
+    .playlist-chip {
+      padding: 4px 14px; border-radius: 20px; font-size: 0.8rem;
+      border: 1px solid #333; background: #111; color: #888;
+      cursor: pointer; transition: background 0.15s, color 0.15s;
+    }
+    .playlist-chip:hover { background: #1a1a1a; color: #ccc; }
+    .playlist-chip.active { background: #1e3a5f; color: #60a5fa; border-color: #2563eb; }
+    .playlist-count { color: #555; margin-left: 4px; font-size: 0.75rem; }
   </style>
 </head>
 <body>
@@ -161,12 +177,18 @@
   <button class="ctrl" id="btn-wrong"   disabled>✗ Mauvaise réponse</button>
   <button class="ctrl" id="btn-pause"   disabled>⏸ Pause</button>
   <button class="ctrl" id="btn-reset">↺ Nouvelle partie</button>
+  <button class="ctrl" id="btn-shutdown">⏻ Éteindre le NUC</button>
 </div>
 
 <div id="music-panel">
   <div id="music-header" onclick="toggleMusic()">
     <span>🎵 Musique</span>
     <div style="display:flex;align-items:center;gap:12px">
+      <button class="music-btn" id="btn-usb-mount"
+        onclick="event.stopPropagation();mountUsb()"
+        style="background:#1a1a1a;color:#60a5fa;padding:5px 12px;font-size:0.8rem">
+        ⏏ Monter USB
+      </button>
       <button class="music-btn" id="btn-usb-refresh"
         onclick="event.stopPropagation();loadUsbTracks()"
         style="background:#1a1a1a;color:#888;padding:5px 12px;font-size:0.8rem">
@@ -197,6 +219,7 @@
       </div>
     </div>
     <div id="tab-usb" class="music-tab-panel">
+      <div class="playlist-chips" id="usb-playlist-chips" style="display:none"></div>
       <div class="music-track-list" id="usb-track-list">
         <div class="music-empty">Cliquez sur "Rafraîchir USB" pour scanner la clé.</div>
       </div>
@@ -361,9 +384,22 @@
     if (confirm('Remettre les scores à zéro ?')) send({ type: 'reset' });
   });
 
+  document.getElementById('btn-shutdown').addEventListener('click', async () => {
+    if (!confirm('Éteindre le NUC proprement ?\n\nLe serveur sera arrêté et la session terminée.')) return;
+    if (!confirm('Confirmer l\'arrêt du système ?')) return;
+    const btn = document.getElementById('btn-shutdown');
+    btn.disabled = true;
+    btn.textContent = '⏳ Arrêt en cours…';
+    try {
+      await fetch('/api/shutdown', { method: 'POST' });
+    } catch {}
+  });
+
   // ─── Lecteur musical ─────────────────────────────────
   const audio = document.getElementById('music-audio');
   let usbLoaded = false;
+  let usbPlaylists = [];
+  let activePlaylistIdx = null; // null = tout
 
   function toggleMusic() {
     document.getElementById('music-panel').classList.toggle('open');
@@ -458,15 +494,76 @@
     }
   }
 
+  async function mountUsb() {
+    const btn = document.getElementById('btn-usb-mount');
+    btn.disabled = true;
+    btn.textContent = '⏳ Montage…';
+    try {
+      const res = await fetch('/api/usb-mount', { method: 'POST' });
+      const data = await res.json();
+      if (res.ok) {
+        btn.textContent = '✓ Montée';
+        btn.style.color = '#22c55e';
+        loadUsbTracks();
+      } else {
+        btn.textContent = '✗ Erreur';
+        btn.style.color = '#ef4444';
+        btn.title = data.error || 'Erreur';
+      }
+    } catch {
+      btn.textContent = '✗ Erreur';
+      btn.style.color = '#ef4444';
+    } finally {
+      btn.disabled = false;
+      setTimeout(() => {
+        btn.textContent = '⏏ Monter USB';
+        btn.style.color = '#60a5fa';
+        btn.title = '';
+      }, 3000);
+    }
+  }
+
+  function renderUsbPlaylistChips() {
+    const container = document.getElementById('usb-playlist-chips');
+    container.innerHTML = '';
+    if (!usbPlaylists.length) { container.style.display = 'none'; return; }
+    container.style.display = 'flex';
+
+    const allCount = usbPlaylists.reduce((n, p) => n + p.tracks.length, 0);
+    const all = document.createElement('button');
+    all.className = 'playlist-chip' + (activePlaylistIdx === null ? ' active' : '');
+    all.innerHTML = `Tout <span class="playlist-count">${allCount}</span>`;
+    all.addEventListener('click', () => { activePlaylistIdx = null; renderUsbPlaylistChips(); renderUsbTrackList(); });
+    container.appendChild(all);
+
+    usbPlaylists.forEach((pl, i) => {
+      const chip = document.createElement('button');
+      chip.className = 'playlist-chip' + (activePlaylistIdx === i ? ' active' : '');
+      chip.innerHTML = `${pl.name} <span class="playlist-count">${pl.tracks.length}</span>`;
+      chip.addEventListener('click', () => { activePlaylistIdx = i; renderUsbPlaylistChips(); renderUsbTrackList(); });
+      container.appendChild(chip);
+    });
+  }
+
+  function renderUsbTrackList() {
+    const tracks = activePlaylistIdx === null
+      ? usbPlaylists.flatMap(p => p.tracks)
+      : usbPlaylists[activePlaylistIdx].tracks;
+    renderTrackList('usb-track-list', tracks,
+      t => `/api/usb-track?path=${encodeURIComponent(t.path)}`);
+  }
+
   async function loadUsbTracks() {
     usbLoaded = false;
+    activePlaylistIdx = null;
     document.getElementById('usb-track-list').innerHTML =
       '<div class="music-empty">Scan en cours…</div>';
+    document.getElementById('usb-playlist-chips').style.display = 'none';
     try {
-      const res = await fetch('/api/usb-tracks');
-      const tracks = await res.json();
-      renderTrackList('usb-track-list', tracks,
-        t => `/api/usb-track?path=${encodeURIComponent(t.path)}`);
+      const res = await fetch('/api/usb-playlists');
+      usbPlaylists = await res.json();
+      renderUsbPlaylistChips();
+      renderUsbTrackList();
       usbLoaded = true;
     } catch {
       document.getElementById('usb-track-list').innerHTML =
